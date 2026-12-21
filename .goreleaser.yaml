@@ -1,0 +1,60 @@
+version: 2
+
+project_name: tattle
+
+builds:
+  - id: tattle
+    main: .
+    binary: tattle
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s
+      - -w
+
+archives:
+  - id: tattle
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+nfpms:
+  - id: tattle
+    package_name: tattle
+    vendor: tattle
+    homepage: "https://github.com/{{ .Env.GITHUB_REPOSITORY }}"
+    maintainer: "tattle maintainers <tattle@users.noreply.github.com>"
+    description: "Launch a command and report its network activity."
+    section: utils
+    priority: optional
+    formats:
+      - deb
+      - apk
+    bindir: /usr/bin
+    file_name_template: 'tattle_linux_{{ if eq .Arch "amd64" }}x86_64{{ else if eq .Arch "arm64" }}aarch64{{ else }}{{ .Arch }}{{ end }}.{{ .Format }}'
+
+homebrew_casks:
+  - name: tattle
+    skip_upload: "{{ .Env.SKIP_HOMEBREW }}"
+    repository:
+      owner: "{{ .Env.GITHUB_REPOSITORY_OWNER }}"
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    directory: Casks
+    homepage: "https://github.com/{{ .Env.GITHUB_REPOSITORY }}"
+    description: "Launch a command and report its network activity"
+    binaries:
+      - tattle
