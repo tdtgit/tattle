@@ -1,0 +1,12 @@
+{
+  "name": "node-redis-postgres",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "ioredis": "^5.4.1",
+    "pg": "^8.11.3"
+  }
+}
