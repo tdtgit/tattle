@@ -11,9 +11,11 @@ permissions:
 
 jobs:
   test:
+    name: Test
     uses: ./.github/workflows/test.yml
 
   release:
+    name: Publish release
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -36,6 +38,7 @@ jobs:
           SKIP_HOMEBREW: ${{ secrets.HOMEBREW_TAP_TOKEN == '' && 'true' || 'false' }}
 
   docker:
+    name: Build / push Docker image
     needs: release
     runs-on: ubuntu-latest
     steps:

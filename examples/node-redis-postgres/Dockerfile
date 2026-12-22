@@ -1,4 +1,4 @@
-FROM golang:1.23-alpine AS tattle
+FROM golang:1.27-alpine AS tattle
 WORKDIR /src
 COPY go.mod ./
 COPY *.go ./

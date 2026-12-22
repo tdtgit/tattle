@@ -2,6 +2,18 @@ version: 2
 
 project_name: tattle
 
+changelog:
+  sort: asc
+  format: '- {{ .Message }}'
+  filters:
+    exclude:
+      - '^docs:'
+      - '^test:'
+      - '^ci:'
+      - '^build:'
+      - '^chore:'
+      - '^refactor:'
+
 builds:
   - id: tattle
     main: .
