@@ -1,21 +1,23 @@
-# Tattle
+# 👀 Tattle
 
 Launch an app or command and report every TCP/UDP destination it tries to reach.
 Built for CI checks, AI agents, and ECS-style containers.
 
 ```sh
-# Run a command/app, allow traffic, and log destinations
-tattle run -- ./my-app
-tattle run --report /tmp/report.json -- node server.js
-
-# Deny outbound network and fail if anything tries to use it
-tattle check --duration 5 --json -- ./my-app
-
-# Print connections live while a Node.js app fetches rotating famous domains every 3s
-tattle run --live -- node examples/simple-node-requests
+tattle check --duration 5 -- ./my-app
 ```
 
-The static Linux binary runs on Alpine, Debian, and Ubuntu without libc or root.
+```text
+---------- tattle report ----------
+tattle check: ./my-app
+  verdict: network-detected, 2 event(s), overflow 0, 5003ms, exit: duration
+  DIRECTION  PROTO  REMOTE       dns              BLOCKED  COUNT  PID   PROCESS
+  outbound   tcp    1.1.1.1:443  one.one.one.one  true     1      1234  my-app
+  outbound   udp    8.8.8.8:53   -                true     1      1234  my-app
+-----------------------------------
+```
+
+The static Linux binary runs on Alpine, Debian, and Ubuntu without `libc` or `root`.  
 macOS builds natively for arm64 and amd64.
 
 ## ECS / containers
