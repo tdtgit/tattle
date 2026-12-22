@@ -63,8 +63,8 @@ jobs:
           cache: false
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
-  test:
-    name: Test (${{ matrix.os }}, ${{ matrix.arch }})
+  Test:
+    name: ${{ matrix.os }} / ${{ matrix.arch }}
     needs: gate
     if: always() && (needs.gate.result == 'skipped' || needs.gate.outputs.approved == 'true')
     runs-on: ${{ matrix.os }}
