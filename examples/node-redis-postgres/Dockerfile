@@ -1,7 +1,7 @@
 FROM golang:1.27-alpine AS tattle
 WORKDIR /src
-COPY go.mod ./
-COPY *.go ./
+COPY go.mod main.go ./
+COPY internal ./internal
 RUN CGO_ENABLED=0 go build -o /tattle .
 
 FROM node:20-alpine
