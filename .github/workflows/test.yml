@@ -10,29 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  gate:
-    name: Require owner approval
-    if: github.event_name == 'pull_request' && github.event.pull_request.user.login != github.repository_owner
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: read
-    outputs:
-      approved: ${{ steps.check.outputs.approved }}
-    steps:
-      - id: check
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # shortcut: trusts the latest non-comment review from the owner; re-approval needed after changes requested
-          state=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/reviews" --paginate \
-            --jq '[.[] | select(.user.login == "${{ github.repository_owner }}" and .state != "COMMENTED")] | last | .state // ""')
-          echo "owner review: $state"
-          [ "$state" = "APPROVED" ] && echo "approved=true" >> "$GITHUB_OUTPUT" || echo "approved=false" >> "$GITHUB_OUTPUT"
-
   lint:
     name: Lint
-    needs: gate
-    if: always() && (needs.gate.result == 'skipped' || needs.gate.outputs.approved == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -52,8 +31,6 @@ jobs:
 
   vuln:
     name: Vulnerability scan
-    needs: gate
-    if: always() && (needs.gate.result == 'skipped' || needs.gate.outputs.approved == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -64,9 +41,7 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
   Test:
-    name: ${{ matrix.arch }} / ${{ matrix.os }} 
-    needs: gate
-    if: always() && (needs.gate.result == 'skipped' || needs.gate.outputs.approved == 'true')
+    name: ${{ matrix.arch }} / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
