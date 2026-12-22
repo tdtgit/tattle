@@ -141,5 +141,3 @@ short-lived connections and DNS lookups. Apple has deprecated `sandbox-exec`.
 go test ./...
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o tattle-linux-arm64 .
 ```
-
-`PLAN.md` has the full design and milestone notes.
