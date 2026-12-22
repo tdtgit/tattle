@@ -62,15 +62,14 @@ nfpms:
     bindir: /usr/bin
     file_name_template: 'tattle_linux_{{ if eq .Arch "amd64" }}x86_64{{ else if eq .Arch "arm64" }}aarch64{{ else }}{{ .Arch }}{{ end }}.{{ .Format }}'
 
-homebrew_casks:
+brews:
   - name: tattle
     skip_upload: "{{ .Env.SKIP_HOMEBREW }}"
     repository:
       owner: "{{ .Env.GITHUB_REPOSITORY_OWNER }}"
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-    directory: Casks
+    directory: Formula
     homepage: "https://github.com/{{ .Env.GITHUB_REPOSITORY }}"
     description: "Launch a command and report its network activity"
-    binaries:
-      - tattle
+    install: bin.install "tattle"
