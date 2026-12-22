@@ -40,10 +40,10 @@ The container filesystem is ephemeral, so mount a volume for `--report` or use
 Linux packages are built for `amd64` and `arm64`. Homebrew picks your macOS
 architecture and the Docker image picks the target platform.
 
-### Homebrew cask (macOS)
+### Homebrew formula (macOS and Linux)
 
 ```sh
-brew install --cask tdtgit/tap/tattle
+brew install tdtgit/tap/tattle
 ```
 
 ### Debian / Ubuntu
