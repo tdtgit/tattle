@@ -32,6 +32,10 @@ builds:
       - -s
       - -w
 
+universal_binaries:
+  - id: tattle
+    replace: true
+
 archives:
   - id: tattle
     formats:

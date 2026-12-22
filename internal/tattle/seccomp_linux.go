@@ -231,6 +231,9 @@ func newSeccompBackend(opts ModeOptions, started time.Time) *SeccompBackend {
 func (b *SeccompBackend) Name() string { return "seccomp-notify" }
 
 func (b *SeccompBackend) Launch(col *Collector, deny bool) (int, error) {
+	if err := checkKernelSupport(!deny); err != nil {
+		return 0, err
+	}
 	pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_SEQPACKET, 0)
 	if err != nil {
 		return 0, err
@@ -290,6 +293,53 @@ func (b *SeccompBackend) Launch(col *Collector, deny bool) (int, error) {
 	b.mu.Unlock()
 	go b.notifyLoop(listenerFD)
 	return pid, nil
+}
+
+func checkKernelSupport(needContinue bool) error {
+	var uts syscall.Utsname
+	if err := syscall.Uname(&uts); err != nil {
+		return nil // let the seccomp syscall report the real problem
+	}
+	release := make([]byte, 0, len(uts.Release))
+	for _, c := range uts.Release {
+		if c == 0 {
+			break
+		}
+		release = append(release, byte(c))
+	}
+	major, minor, ok := parseKernelVersion(string(release))
+	if !ok {
+		return nil
+	}
+	if major < 5 {
+		return fmt.Errorf("linux %s: tattle needs kernel 5.0+ for seccomp user notifications", release)
+	}
+	if needContinue && major == 5 && minor < 5 {
+		return fmt.Errorf("linux %s: tattle run needs kernel 5.5+ for seccomp CONTINUE; use check (deny-only) or upgrade", release)
+	}
+	return nil
+}
+
+func parseKernelVersion(s string) (major, minor int, ok bool) {
+	parts := strings.SplitN(s, ".", 3)
+	if len(parts) < 2 {
+		return 0, 0, false
+	}
+	var err error
+	if major, err = strconv.Atoi(parts[0]); err != nil {
+		return 0, 0, false
+	}
+	minorStr := parts[1]
+	for i := 0; i < len(minorStr); i++ {
+		if minorStr[i] < '0' || minorStr[i] > '9' {
+			minorStr = minorStr[:i]
+			break
+		}
+	}
+	if minor, err = strconv.Atoi(minorStr); err != nil {
+		return 0, 0, false
+	}
+	return major, minor, true
 }
 
 func (b *SeccompBackend) Poll(time.Duration, int) {}
