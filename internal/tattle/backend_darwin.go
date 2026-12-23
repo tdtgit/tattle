@@ -33,9 +33,25 @@ func runSeccompHelper(args []string) int {
 	return 1
 }
 
-func backendCaptureName() string { return "sandbox-exec+lsof" }
+func validateCapture(capture string) error {
+	switch normalizeCapture(capture) {
+	case "auto":
+		return nil
+	case "ebpf":
+		return fmt.Errorf("--capture=ebpf is only available on Linux; omit --capture or use --capture=auto")
+	default:
+		return fmt.Errorf("unknown --capture %q (valid: auto)", capture)
+	}
+}
 
-func platformNote() *string {
+func captureName(string) string { return "sandbox-exec+lsof" }
+
+func runEBPFHelper(args []string) int {
+	fmt.Fprintln(os.Stderr, "tattle: ebpf helper is only available on Linux")
+	return 1
+}
+
+func platformNote(string) *string {
 	s := "macOS capture is best effort. run allows traffic and checks open connections every 200ms, so it misses shorter connections and DNS names. check blocks traffic and reads sandbox denial events from the system log; those events usually show the address as '*' and never include DNS names."
 	return &s
 }

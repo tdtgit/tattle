@@ -92,6 +92,7 @@ The `.deb` and `.apk` files are release assets, not a hosted apt/apk repository.
 - `--live` prints each new connection/request event to stderr as observed in both modes (`blocked=false` for `run`, `blocked=true` for `check`).
 - Color is enabled when stderr is a terminal: allowed connections are green and blocked ones are red. `NO_COLOR` or `TERM=dumb` disables it; `FORCE_COLOR=1` forces it.
 - `--block` makes `run` deny outbound traffic like `check` while keeping `run`'s exit-code behavior.
+- `--capture BACKEND` selects the capture backend: `auto` (default; seccomp on Linux, sandbox/lsof on macOS) or `ebpf` (Linux only, privileged; see below).
 - `--` separates tattle flags from the target command.
 
 On `SIGTERM`/`SIGINT`, tattle forwards the signal to the target process group,
@@ -122,22 +123,52 @@ Example event fields:
 
 ## Platform support and limits
 
-On Linux (`seccomp-notify`), tattle intercepts IPv4/IPv6 `connect`, `sendto`, and
+Linux (`seccomp-notify`) intercepts IPv4/IPv6 `connect`, `sendto`, and
 `sendmsg` across the process tree. `run` allows these calls and `check` returns
-`EACCES`. It needs kernel 5.5 or newer, with no root or libseccomp. It does not
-cover `sendmmsg`, inherited sockets, or raw-socket/io_uring paths. `no_new_privs`
-is set for the monitored tree, and if the supervisor dies, blocked syscalls fail
-with `ENOSYS`. `check` is an enforced kernel deny; `run` logging is diagnostic
-and not a security boundary.
+`EACCES`. It needs kernel 5.5+, with no root or libseccomp. It does not cover
+`sendmmsg`, inherited sockets, or raw-socket/io_uring paths. `no_new_privs` is
+set for the monitored tree; if the supervisor dies, blocked syscalls fail with
+`ENOSYS`. `check` is an enforced kernel deny; `run` logging is diagnostic and
+not a security boundary.
 
-On macOS (`sandbox-exec+lsof`), support is best effort. `check` runs the target
-under `sandbox-exec` and logs violations, which usually show `*` as the
-destination and no DNS names. `run` polls `lsof` every 200 ms, so it misses
-short-lived connections and DNS lookups. Apple has deprecated `sandbox-exec`.
+macOS (`sandbox-exec+lsof`) support is best effort. `check` runs the target
+under `sandbox-exec` and logs violations, usually with `*` as the destination
+and no DNS names. `run` polls `lsof` every 200 ms and misses short-lived
+connections and DNS lookups. Apple has deprecated `sandbox-exec`.
+
+### Optional Linux eBPF capture (`--capture=ebpf`)
+
+For privileged Linux deployments (EC2, sidecars; not Fargate). It needs kernel
+5.8+, `CAP_BPF`, `CAP_NET_ADMIN`, and `CAP_PERFMON` (or root), a writable
+cgroup v2 mount, and tracefs or debugfs mounted. Missing requirements fail
+before launch and point to `--capture=auto`. The release binary remains static.
+
+It captures IPv4/IPv6 TCP/UDP destinations from `connect`, `sendto`, `sendmsg`,
+and `sendmmsg`, plus DNS query names from UDP port 53 packets, scoped to the
+target cgroup (including children), with PID/process. `run` allows and records.
+`check` and `run --block` deny connect and unconnected UDP send with `EPERM` and
+still record the attempt. Limits: `check` denies connected UDP at `connect`, so
+no DNS name is captured; inherited sockets, `write`/`sendfile` on connected UDP,
+multiple connected `sendmmsg` messages, and traffic before the cgroup are not
+captured.
+
+`internal/tattle/ebpf_capture.o` is built from
+`internal/tattle/bpf/ebpf_capture.c` with `make ebpf-object` (requires `clang`,
+`libbpf-dev`, and Linux headers).
 
 ## Tests
 
 ```sh
 go test ./...
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o tattle-linux-arm64 .
+```
+
+The privileged eBPF end-to-end test is skipped by default (it needs root or the
+capabilities above, cgroup v2, and tracefs). Run it on a suitable Linux host or
+privileged container:
+
+```sh
+sudo TATTLE_EBPF_E2E=1 go test ./tests -run TestLinuxEBPFEndToEnd -v
+# If tracefs is not mounted:
+sudo mount -t tracefs tracefs /sys/kernel/tracing
 ```

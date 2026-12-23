@@ -31,6 +31,49 @@ func main() {
 			_ = syscall.Sendto(fd, pkt, 0, &syscall.SockaddrInet4{Port: 53, Addr: [4]byte{192, 0, 2, 53}})
 			_ = syscall.Close(fd)
 		}
+	case "tcp-result":
+		var err error
+		fd, sockErr := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+		if sockErr != nil {
+			err = sockErr
+		} else {
+			err = syscall.Connect(fd, &syscall.SockaddrInet4{Port: 443, Addr: [4]byte{192, 0, 2, 1}})
+			_ = syscall.Close(fd)
+		}
+		fmt.Printf("CONNECT_ERR=%v\n", err)
+	case "dns-result":
+		pkt := append([]byte{0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0}, 7)
+		pkt = append(pkt, "example"...)
+		pkt = append(pkt, 3)
+		pkt = append(pkt, "com"...)
+		pkt = append(pkt, 0, 0, 1, 0, 1)
+		var err error
+		fd, sockErr := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM, 0)
+		if sockErr != nil {
+			err = sockErr
+		} else {
+			err = syscall.Sendto(fd, pkt, 0, &syscall.SockaddrInet4{Port: 53, Addr: [4]byte{192, 0, 2, 53}})
+			_ = syscall.Close(fd)
+		}
+		fmt.Printf("SENDTO_ERR=%v\n", err)
+	case "dns-connected-result":
+		pkt := append([]byte{0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0}, 7)
+		pkt = append(pkt, "example"...)
+		pkt = append(pkt, 3)
+		pkt = append(pkt, "com"...)
+		pkt = append(pkt, 0, 0, 1, 0, 1)
+		var err error
+		fd, sockErr := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM, 0)
+		if sockErr != nil {
+			err = sockErr
+		} else {
+			err = syscall.Connect(fd, &syscall.SockaddrInet4{Port: 53, Addr: [4]byte{192, 0, 2, 53}})
+			if err == nil {
+				err = sendmmsg(fd, pkt)
+			}
+			_ = syscall.Close(fd)
+		}
+		fmt.Printf("DNS_CONNECTED_ERR=%v\n", err)
 	case "child":
 		cmd := exec.Command(os.Args[0], "tcp")
 		cmd.Stdout = os.Stdout

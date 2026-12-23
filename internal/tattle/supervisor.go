@@ -32,6 +32,7 @@ type ModeOptions struct {
 	FailFast         bool
 	SnapshotInterval time.Duration
 	Live             bool
+	Capture          string
 }
 
 func exitPtrs(code *int, sig *int, reason string) Exit {
