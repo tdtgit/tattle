@@ -144,6 +144,64 @@ func TestLinuxEndToEnd(t *testing.T) {
 	})
 }
 
+func TestLinuxRealToolsCheck(t *testing.T) {
+	tattle, _ := buildTestBinaries(t)
+	cases := []struct {
+		bin  string
+		args []string
+	}{
+		{"dig", []string{"@1.1.1.1", "example.com"}},
+		{"nslookup", []string{"example.com", "1.1.1.1"}},
+		{"host", []string{"example.com", "1.1.1.1"}},
+		{"curl", []string{"-sS", "-m", "2", "http://1.1.1.1/"}},
+		{"ping", []string{"-c", "1", "-W", "1", "1.1.1.1"}},
+		{"nc", []string{"-z", "-w", "1", "1.1.1.1", "80"}},
+		{"traceroute", []string{"-m", "1", "-w", "1", "1.1.1.1"}},
+	}
+	for _, c := range cases {
+		t.Run(c.bin, func(t *testing.T) {
+			if _, err := exec.LookPath(c.bin); err != nil {
+				t.Skipf("%s not installed", c.bin)
+			}
+			report := filepath.Join(t.TempDir(), "report.json")
+			cmd := exec.Command(tattle, append([]string{"check", "--report", report, "--", c.bin}, c.args...)...)
+			var out bytes.Buffer
+			cmd.Stdout = &out
+			cmd.Stderr = &out
+			err := cmd.Run()
+			code := 0
+			if ee, ok := err.(*exec.ExitError); ok {
+				code = ee.ExitCode()
+			} else if err != nil {
+				t.Fatalf("run tattle: %v", err)
+			}
+			raw, rerr := os.ReadFile(report)
+			if rerr != nil {
+				t.Fatalf("read report: %v\n%s", rerr, out.String())
+			}
+			var rep Report
+			if jerr := json.Unmarshal(raw, &rep); jerr != nil {
+				t.Fatalf("decode report: %v\n%s", jerr, raw)
+			}
+			if code != 2 || rep.Verdict != "network-detected" {
+				if c.bin == "traceroute" && strings.Contains(strings.ToLower(out.String()), "privilege") {
+					t.Skipf("traceroute lacks privileges in this environment: %s", out.String())
+				}
+				t.Fatalf("code=%d verdict=%q events=%+v\noutput:\n%s", code, rep.Verdict, rep.Events, out.String())
+			}
+			found := false
+			for _, ev := range rep.Events {
+				if ev.Blocked && ev.Process == c.bin {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("no blocked event for %s: %+v", c.bin, rep.Events)
+			}
+		})
+	}
+}
+
 func findEvent(rep Report, proto, ip string, port int) (Event, bool) {
 	for _, ev := range rep.Events {
 		if ev.Proto == proto && ev.RemoteIP == ip && ev.RemotePort == port {
