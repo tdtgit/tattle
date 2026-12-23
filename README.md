@@ -3,6 +3,9 @@
 Launch an app or command and report every TCP/UDP destination it tries to reach.
 Built for CI checks, AI agents, and ECS-style containers.
 
+> **AI usage:** this project is heavily built with AI. Expect bugs, and please
+> open an issue or PR when something is off.
+
 ```sh
 tattle check --duration 5 -- ./my-app
 ```
