@@ -22,6 +22,7 @@ var (
 	parseDurationFlag = fw.ParseDurationFlag
 	atomicWriteFile   = fw.AtomicWriteFile
 	colorEnabled      = fw.ColorEnabled
+	ciEnabled         = fw.CIEnabled
 	verdictFor        = fw.VerdictFor
 )
 

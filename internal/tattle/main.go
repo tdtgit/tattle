@@ -64,6 +64,9 @@ func RealMain(args []string) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		usage()
 		if len(args) == 0 {
+			if note := platformNote("auto"); note != nil {
+				fmt.Fprintf(os.Stderr, "\nnote: %s\n", *note)
+			}
 			return 1
 		}
 		return 0
@@ -241,6 +244,15 @@ func AtomicWriteFile(path string, data []byte) error {
 	return nil
 }
 
+func writeHumanReport(r Report) error {
+	if CIEnabled() {
+		_, err := os.Stderr.WriteString(r.CI())
+		return err
+	}
+	_, err := os.Stderr.WriteString(r.HumanWithColor(ColorEnabled(os.Stderr)))
+	return err
+}
+
 func writeReport(opts ModeOptions, r Report, partial bool) error {
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
@@ -253,8 +265,7 @@ func writeReport(opts ModeOptions, r Report, partial bool) error {
 			_, err = os.Stderr.Write(data)
 			return err
 		}
-		_, err = os.Stderr.WriteString(r.HumanWithColor(ColorEnabled(os.Stderr)))
-		return err
+		return writeHumanReport(r)
 	}
 	if err := AtomicWriteFile(path, data); err != nil {
 		return err
@@ -270,8 +281,7 @@ func writeReport(opts ModeOptions, r Report, partial bool) error {
 		}
 		return nil
 	}
-	_, err = os.Stderr.WriteString(r.HumanWithColor(ColorEnabled(os.Stderr)))
-	return err
+	return writeHumanReport(r)
 }
 
 func runSession(opts ModeOptions) int {

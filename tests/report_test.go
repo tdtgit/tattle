@@ -130,7 +130,7 @@ func TestBuildReportEmptyEventsJSON(t *testing.T) {
 	}
 }
 
-func TestHumanTableAlignment(t *testing.T) {
+func TestHumanTable(t *testing.T) {
 	dns := "example.com"
 	r := Report{
 		Tool: reportTool, Mode: "run", Command: []string{"app"}, Verdict: "network-detected",
@@ -139,7 +139,8 @@ func TestHumanTableAlignment(t *testing.T) {
 			{Direction: "inbound", Proto: "udp", RemoteIP: "2606:4700:4700::1111", RemotePort: 53, DNSName: &dns, Blocked: true, FirstPID: 11, Process: "d", Count: 2},
 		},
 	}
-	lines := strings.Split(r.Human(), "\n")
+	human := r.Human()
+	lines := strings.Split(human, "\n")
 	headerIdx := -1
 	for i, line := range lines {
 		if strings.Contains(line, "DIRECTION") {
@@ -147,26 +148,133 @@ func TestHumanTableAlignment(t *testing.T) {
 			break
 		}
 	}
-	if headerIdx < 0 || headerIdx+2 >= len(lines) {
-		t.Fatalf("missing table header/rows in %q", r.Human())
+	if headerIdx < 3 || headerIdx+4 >= len(lines) {
+		t.Fatalf("missing table/dividers in %q", human)
 	}
-	header, row1, row2 := lines[headerIdx], lines[headerIdx+1], lines[headerIdx+2]
-	cols := []struct {
-		name string
-		vals [2]string
+	if strings.TrimSpace(lines[headerIdx-2]) != "" {
+		t.Fatalf("missing blank line before table: %q", human)
+	}
+	isDivider := func(s string) bool {
+		return len(s) > 0 && strings.Trim(s, "-") == ""
+	}
+	if !isDivider(lines[headerIdx-1]) || !isDivider(lines[headerIdx+3]) {
+		t.Fatalf("missing top/bottom divider: %q", human)
+	}
+	if strings.TrimSpace(lines[headerIdx+4]) != "" {
+		t.Fatalf("missing blank line after table: %q", human)
+	}
+
+	parseRow := func(s string) []string {
+		parts := strings.Split(s, "|")
+		for i := range parts {
+			parts[i] = strings.TrimSpace(parts[i])
+		}
+		return parts
+	}
+	want := [][]string{
+		{"DIRECTION", "PROTO", "REMOTE", "dns", "BLOCKED", "COUNT", "PID", "PROCESS"},
+		{"outbound", "tcp", "1.1.1.1:443", "-", "false", "1", "10", "curl"},
+		{"inbound", "udp", "[2606:4700:4700::1111]:53", "example.com", "true", "2", "11", "d"},
+	}
+	var pipePos []int
+	for i, w := range want {
+		line := lines[headerIdx+i]
+		got := parseRow(line)
+		if strings.Join(got, "|") != strings.Join(w, "|") {
+			t.Errorf("row %d cells = %q, want %q", i, got, w)
+		}
+		var pos []int
+		for off := 0; ; {
+			i := strings.Index(line[off:], "|")
+			if i < 0 {
+				break
+			}
+			pos = append(pos, off+i)
+			off += i + 1
+		}
+		if i == 0 {
+			pipePos = pos
+			continue
+		}
+		same := len(pos) == len(pipePos)
+		for j := range pos {
+			if j >= len(pipePos) || pos[j] != pipePos[j] {
+				same = false
+				break
+			}
+		}
+		if !same {
+			t.Errorf("row %d pipes misaligned: %v, want %v\n%s", i, pos, pipePos, human)
+		}
+	}
+}
+
+func TestReportCIOutput(t *testing.T) {
+	dns := "example.com"
+	note := "note text"
+	r := Report{
+		Tool: reportTool, Mode: "check", Command: []string{"app"}, Verdict: "network-detected",
+		DurationMS: 120, OverflowCount: 3, Note: &note,
+		Exit: Exit{Code: intPtr(0), StopReason: "exit"},
+		Events: []Event{
+			{Direction: "outbound", Proto: "tcp", RemoteIP: "1.1.1.1", RemotePort: 443, FirstPID: 10, Process: "my app", Count: 1},
+			{Direction: "outbound", Proto: "udp", RemoteIP: "2606:4700:4700::1111", RemotePort: 53, DNSName: &dns, Blocked: true, FirstPID: 11, Process: "curl", Count: 2},
+		},
+	}
+	lines := strings.Split(strings.TrimSuffix(r.CI(), "\n"), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("got %d lines: %q", len(lines), r.CI())
+	}
+	if lines[0] != "[tattle] summary mode=check verdict=network-detected events=2 overflow=3 duration_ms=120 stop_reason=exit exit_code=0" {
+		t.Errorf("summary = %q", lines[0])
+	}
+	if lines[1] != `[tattle] event direction=outbound proto=tcp remote=1.1.1.1:443 dns=- blocked=false count=1 pid=10 process="my app"` {
+		t.Errorf("event 1 = %q", lines[1])
+	}
+	if lines[2] != `[tattle] event direction=outbound proto=udp remote=[2606:4700:4700::1111]:53 dns=example.com blocked=true count=2 pid=11 process="curl"` {
+		t.Errorf("event 2 = %q", lines[2])
+	}
+	if strings.Contains(r.CI(), "note text") {
+		t.Errorf("CI output should not include the note: %q", r.CI())
+	}
+	if strings.Contains(r.CI(), " | ") {
+		t.Errorf("CI output contains table separators: %q", r.CI())
+	}
+}
+
+func TestCIEnabled(t *testing.T) {
+	orig, had := os.LookupEnv("CI")
+	defer func() {
+		if had {
+			_ = os.Setenv("CI", orig)
+		} else {
+			_ = os.Unsetenv("CI")
+		}
+	}()
+	cases := []struct {
+		val  string
+		set  bool
+		want bool
 	}{
-		{"PROTO", [2]string{"tcp", "udp"}},
-		{"REMOTE", [2]string{"1.1.1.1:443", "[2606:4700:4700::1111]:53"}},
-		{"dns", [2]string{"-", "example.com"}},
-		{"BLOCKED", [2]string{"false", "true"}},
-		{"COUNT", [2]string{"1", "2"}},
-		{"PID", [2]string{"10", "11"}},
-		{"PROCESS", [2]string{"curl", "d"}},
+		{"", false, false},
+		{"", true, false},
+		{"false", true, false},
+		{"FALSE", true, false},
+		{"0", true, false},
+		{"no", true, false},
+		{"off", true, false},
+		{"true", true, true},
+		{"1", true, true},
+		{"github", true, true},
 	}
-	for _, c := range cols {
-		idx := strings.Index(header, c.name)
-		if idx < 0 || !strings.HasPrefix(row1[idx:], c.vals[0]) || !strings.HasPrefix(row2[idx:], c.vals[1]) {
-			t.Errorf("column %s misaligned:\n%s\n%s\n%s", c.name, header, row1, row2)
+	for _, tc := range cases {
+		if tc.set {
+			_ = os.Setenv("CI", tc.val)
+		} else {
+			_ = os.Unsetenv("CI")
+		}
+		if got := ciEnabled(); got != tc.want {
+			t.Errorf("CI=%q (set=%t): got %t, want %t", tc.val, tc.set, got, tc.want)
 		}
 	}
 }

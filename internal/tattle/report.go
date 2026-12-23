@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -230,10 +232,15 @@ func (r Report) exitLabel() string {
 	return r.Exit.StopReason
 }
 
-const (
-	reportHeader = "---------- tattle report ----------"
-	reportFooter = "-----------------------------------"
-)
+// CIEnabled reports whether CI is set to a truthy value. CI=false, CI=0, and
+// an unset CI keep the interactive table output.
+func CIEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("CI"))) {
+	case "", "false", "0", "no", "off":
+		return false
+	}
+	return true
+}
 
 // Human renders a concise human-readable report.
 func (r Report) Human() string {
@@ -242,46 +249,76 @@ func (r Report) Human() string {
 
 func (r Report) HumanWithColor(color bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n%s\n", paint(color, ansiDim, reportHeader))
+	b.WriteString("\n" + paint(color, ansiDim, "---------- tattle report ----------") + "\n")
 	fmt.Fprintf(&b, "%s %s: %s\n", paint(color, ansiBold, r.Tool), r.Mode, strings.Join(r.Command, " "))
 	verdictColor := ansiGreen
 	if r.Verdict == "network-detected" {
 		verdictColor = ansiYellow
 	}
-	fmt.Fprintf(&b, "  verdict: %s, %d event(s), overflow %d, %dms, exit: %s\n",
+	fmt.Fprintf(&b, "verdict: %s, %d event(s), overflow %d, %dms, exit: %s\n",
 		paint(color, verdictColor, r.Verdict), len(r.Events), r.OverflowCount, r.DurationMS, r.exitLabel())
 	if len(r.Events) > 0 {
 		var table strings.Builder
-		tw := tabwriter.NewWriter(&table, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "  DIRECTION\tPROTO\tREMOTE\tdns\tBLOCKED\tCOUNT\tPID\tPROCESS")
+		tw := tabwriter.NewWriter(&table, 0, 4, 1, ' ', 0)
+		fmt.Fprintln(tw, "DIRECTION\t| PROTO\t| REMOTE\t| dns\t| BLOCKED\t| COUNT\t| PID\t| PROCESS")
 		for _, ev := range r.Events {
 			dns := "-"
 			if ev.DNSName != nil {
 				dns = *ev.DNSName
 			}
 			remote := net.JoinHostPort(ev.RemoteIP, strconv.Itoa(ev.RemotePort))
-			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%t\t%d\t%d\t%s\n",
+			fmt.Fprintf(tw, "%s\t| %s\t| %s\t| %s\t| %t\t| %d\t| %d\t| %s\n",
 				ev.Direction, ev.Proto, remote, dns, ev.Blocked, ev.Count, ev.FirstPID, ev.Process)
 		}
 		_ = tw.Flush()
 		lines := strings.Split(strings.TrimSuffix(table.String(), "\n"), "\n")
-		for i, line := range lines {
-			if i == 0 {
-				line = paint(color, ansiBold, line)
-			} else if i-1 < len(r.Events) {
-				rowColor := ansiGreen
-				if r.Events[i-1].Blocked {
-					rowColor = ansiRed
-				}
-				line = paint(color, rowColor, line)
+		width := 0
+		for _, line := range lines {
+			if n := utf8.RuneCountInString(line); n > width {
+				width = n
 			}
-			b.WriteString(line + "\n")
 		}
+		divider := strings.Repeat("-", width)
+
+		b.WriteString("\n" + paint(color, ansiDim, divider) + "\n")
+		b.WriteString(paint(color, ansiBold, lines[0]) + "\n")
+		for i, ev := range r.Events {
+			rowColor := ansiGreen
+			if ev.Blocked {
+				rowColor = ansiRed
+			}
+			b.WriteString(paint(color, rowColor, lines[i+1]) + "\n")
+		}
+		b.WriteString(paint(color, ansiDim, divider) + "\n\n")
 	}
-	if r.Note != nil && *r.Note != "" {
-		fmt.Fprintf(&b, "  note: %s\n", paint(color, ansiDim, *r.Note))
+	return b.String()
+}
+
+func (r Report) exitFields() string {
+	switch {
+	case r.Exit.Code != nil:
+		return fmt.Sprintf("stop_reason=%s exit_code=%d", r.Exit.StopReason, *r.Exit.Code)
+	case r.Exit.Signal != nil:
+		return fmt.Sprintf("stop_reason=%s exit_signal=%d", r.Exit.StopReason, *r.Exit.Signal)
+	default:
+		return fmt.Sprintf("stop_reason=%s", r.Exit.StopReason)
 	}
-	fmt.Fprintf(&b, "%s\n", paint(color, ansiDim, reportFooter))
+}
+
+// CI renders one grep-friendly key=value line per summary/event for CI logs.
+func (r Report) CI() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "[tattle] summary mode=%s verdict=%s events=%d overflow=%d duration_ms=%d %s\n",
+		r.Mode, r.Verdict, len(r.Events), r.OverflowCount, r.DurationMS, r.exitFields())
+	for _, ev := range r.Events {
+		dns := "-"
+		if ev.DNSName != nil {
+			dns = *ev.DNSName
+		}
+		remote := net.JoinHostPort(ev.RemoteIP, strconv.Itoa(ev.RemotePort))
+		fmt.Fprintf(&b, "[tattle] event direction=%s proto=%s remote=%s dns=%s blocked=%t count=%d pid=%d process=%q\n",
+			ev.Direction, ev.Proto, remote, dns, ev.Blocked, ev.Count, ev.FirstPID, ev.Process)
+	}
 	return b.String()
 }
 
