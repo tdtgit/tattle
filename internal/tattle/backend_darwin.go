@@ -20,7 +20,7 @@ import (
 
 const (
 	darwinPollInterval = 200 * time.Millisecond
-	sandboxProfile     = "(version 1)\n(allow default)\n(deny network*)\n"
+	sandboxProfile     = "(version 1)\n(allow default)\n(deny network*)\n(allow network-bind (local ip))\n"
 )
 
 var (
@@ -73,6 +73,7 @@ type darwinBackend struct {
 	lines       []string
 	lastPoll    time.Duration
 	seen        map[string]bool
+	launchedAt  time.Time
 	restoreTerm func()
 }
 
@@ -126,6 +127,7 @@ func (b *darwinBackend) Launch(col *Collector, deny bool) (int, error) {
 	}
 	b.cmd = cmd
 	b.mainPID = cmd.Process.Pid
+	b.launchedAt = time.Now()
 	b.restoreTerm = takeTerminalForeground(b.mainPID)
 	return b.mainPID, nil
 }
@@ -175,6 +177,10 @@ func (b *darwinBackend) collectDeny() {
 	if len(lines) == 0 || b.col == nil {
 		return
 	}
+	b.collectDenyLines(lines)
+}
+
+func (b *darwinBackend) collectDenyLines(lines []string) {
 	pids := map[int]bool{b.mainPID: true}
 	for _, pid := range descendantPIDs(b.mainPID) {
 		pids[pid] = true
@@ -209,7 +215,7 @@ func (b *darwinBackend) collectDeny() {
 		if pm := sandboxPortRe.FindStringSubmatch(dest); pm != nil {
 			port, _ = strconv.Atoi(pm[1])
 		}
-		if dest == "" || strings.HasPrefix(dest, "remote:") {
+		if dest == "" || strings.HasPrefix(dest, "remote:") || strings.HasPrefix(dest, "local:") {
 			ip = "*"
 		}
 		if dest != "" && strings.HasSuffix(dest, "/mDNSResponder") {
@@ -217,6 +223,23 @@ func (b *darwinBackend) collectDeny() {
 		}
 		b.col.Add(direction, proto, ip, port, "", true, pid, name)
 	}
+}
+
+// sweepLog reads violations from the unified log store. The streaming process
+// can deliver lines later than the fixed post-exit grace, so the final report
+// always sweeps the store as well.
+func (b *darwinBackend) sweepLog() {
+	if b.launchedAt.IsZero() {
+		return
+	}
+	start := b.launchedAt.Add(-time.Second).Format("2006-01-02 15:04:05")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/usr/bin/log", "show", "--start", start, "--predicate", `process == "kernel" AND eventMessage CONTAINS "Sandbox:"`, "--style", "compact").Output()
+	if err != nil {
+		return
+	}
+	b.collectDenyLines(strings.Split(string(out), "\n"))
 }
 
 func (b *darwinBackend) collectLsof() {
@@ -316,9 +339,6 @@ func (b *darwinBackend) Close() {
 		b.restoreTerm = nil
 	}
 	if b.deny {
-		// Unified log delivery lags process exit; collect final violations.
-		time.Sleep(300 * time.Millisecond)
-		b.collectDeny()
 		if b.logCmd != nil && b.logCmd.Process != nil {
 			_ = b.logCmd.Process.Kill()
 			_ = b.logCmd.Wait()
@@ -329,6 +349,8 @@ func (b *darwinBackend) Close() {
 				}
 			}
 		}
+		b.collectDeny()
+		b.sweepLog()
 	}
 	if b.profilePath != "" {
 		_ = os.Remove(b.profilePath)
