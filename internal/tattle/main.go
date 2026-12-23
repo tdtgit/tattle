@@ -50,12 +50,16 @@ flags:
   --snapshot-interval SEC    rewrite --report every SEC while running
   --live                     print new connections to stderr as they happen
   --block                    (run) deny inet outbound instead of only logging
+  --capture BACKEND          capture backend: auto (default) or ebpf (Linux, privileged)
 `)
 }
 
 func RealMain(args []string) int {
 	if len(args) > 0 && args[0] == "__seccomp_exec" {
 		return runSeccompHelper(args[1:])
+	}
+	if len(args) > 0 && args[0] == "__ebpf_exec" {
+		return runEBPFHelper(args[1:])
 	}
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		usage()
@@ -76,6 +80,10 @@ func RealMain(args []string) int {
 			usage()
 			return 0
 		}
+		fmt.Fprintf(os.Stderr, "tattle: %v\n", err)
+		return 1
+	}
+	if err := validateCapture(opts.Capture); err != nil {
 		fmt.Fprintf(os.Stderr, "tattle: %v\n", err)
 		return 1
 	}
@@ -125,6 +133,7 @@ func parseModeFlags(mode string, args []string) (ModeOptions, error) {
 	})
 	fs.BoolVar(&opts.FailFast, "fail-fast", false, "stop at first network event")
 	fs.BoolVar(&opts.Live, "live", false, "print each new network event to stderr as it happens")
+	fs.StringVar(&opts.Capture, "capture", "auto", "capture backend: auto or ebpf")
 	fs.Func("snapshot-interval", "rewrite --report every N seconds", func(s string) error {
 		d, err := ParseDurationFlag("snapshot-interval", s)
 		if err != nil {
@@ -162,14 +171,25 @@ func resolveTarget(target string) (exe, argv0 string, err error) {
 	return p, target, nil
 }
 
+func normalizeCapture(capture string) string {
+	switch capture {
+	case "", "auto", "default":
+		return "auto"
+	case "seccomp", "seccomp-notify":
+		return "seccomp"
+	default:
+		return capture
+	}
+}
+
 func BuildReport(opts ModeOptions, startedAt time.Time, elapsed time.Duration, exit Exit, events []Event, overflow int) Report {
-	note := platformNote()
+	note := platformNote(opts.Capture)
 	rep := Report{
 		Tool:          reportTool,
 		Schema:        reportSchema,
 		Mode:          opts.Mode,
 		Platform:      runtime.GOOS + "/" + runtime.GOARCH,
-		Capture:       backendCaptureName(),
+		Capture:       captureName(opts.Capture),
 		Command:       opts.Command,
 		StartedAt:     startedAt.UTC().Format(time.RFC3339),
 		DurationMS:    elapsed.Milliseconds(),
