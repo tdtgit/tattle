@@ -370,9 +370,9 @@ func configurePktapBPF(fd int, ifname string) error {
 		return fmt.Errorf("BIOCSDLT: %w", err)
 	}
 	insns := []bpfInsn{
-		{Code: 0x30, K: 4},   // ldb [4]  pth_type_next low byte (BPF loads are big-endian)
+		{Code: 0x30, K: 4}, // ldb [4]  pth_type_next low byte (BPF loads are big-endian)
 		{Code: 0x15, Jt: 0, Jf: 3, K: pthTypePacket},
-		{Code: 0x30, K: 36},  // ldb [36] pth_flags low byte
+		{Code: 0x30, K: 36}, // ldb [36] pth_flags low byte
 		{Code: 0x45, Jt: 0, Jf: 1, K: pthFlagDirOut},
 		{Code: 0x06, K: 0xffffffff}, // ret #-1
 		{Code: 0x06, K: 0},          // ret #0
