@@ -193,7 +193,29 @@ func sockaddr4(ip string, port int) []byte {
 	return b
 }
 
+// pidfdGetfdBlocked reports whether the container seccomp profile denies
+// pidfd_getfd, in which case unbound UDP sockets cannot be told from TCP.
+func pidfdGetfdBlocked() bool {
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM, 0)
+	if err != nil {
+		return true
+	}
+	defer syscall.Close(fd)
+	pidfd, _, errno := syscall.Syscall(434, uintptr(os.Getpid()), 0, 0)
+	if errno != 0 {
+		return true
+	}
+	defer syscall.Close(int(pidfd))
+	dup, _, errno := syscall.Syscall(438, pidfd, uintptr(fd), 0)
+	if errno != 0 {
+		return true
+	}
+	syscall.Close(int(dup))
+	return false
+}
+
 func TestHandleNotificationConnectUsesSocketType(t *testing.T) {
+	blocked := pidfdGetfdBlocked()
 	tidCh := make(chan int, 1)
 	stop := make(chan struct{})
 	defer close(stop)
@@ -228,8 +250,12 @@ func TestHandleNotificationConnectUsesSocketType(t *testing.T) {
 		runtime.KeepAlive(sa)
 		syscall.Close(fd)
 		events, _ := c.Snapshot()
-		if len(events) != 1 || events[0].Proto != tc.want || events[0].FirstPID != os.Getpid() {
-			t.Fatalf("%s connect event: %+v", tc.name, events)
+		want := tc.want
+		if blocked && want == "udp" {
+			want = "tcp" // documented fallback when pidfd_getfd is blocked
+		}
+		if len(events) != 1 || events[0].Proto != want || events[0].FirstPID != os.Getpid() {
+			t.Fatalf("%s connect event: %+v (want proto %s)", tc.name, events, want)
 		}
 	}
 }
@@ -307,5 +333,29 @@ func TestHandleNotificationConnectAndSendmsg(t *testing.T) {
 	resp = b.HandleNotification(&n4)
 	if resp.Error != 0 || resp.Flags != seccompUserNotifFlagContinue {
 		t.Fatalf("unix allow response=%+v", resp)
+	}
+
+	// Nameless sends on connected sockets must stay allowed in deny mode and
+	// must not add events (e.g. SCM_RIGHTS on AF_UNIX, or a connected inet flow).
+	before, _ := c.Snapshot()
+	hdr2 := mmMsgHdr{}
+	n5 := seccompNotif{ID: 5, PID: uint32(pid)}
+	n5.Data.Nr = sysSendmsg
+	n5.Data.Args[0] = ^uint64(0)
+	n5.Data.Args[1] = uint64(uintptr(unsafe.Pointer(&hdr2)))
+	resp = b.HandleNotification(&n5)
+	runtime.KeepAlive(hdr2)
+	if resp.Error != 0 || resp.Flags != seccompUserNotifFlagContinue {
+		t.Fatalf("nameless sendmsg response=%+v", resp)
+	}
+	n6 := seccompNotif{ID: 6, PID: uint32(pid)}
+	n6.Data.Nr = sysSendto
+	n6.Data.Args[0] = ^uint64(0)
+	resp = b.HandleNotification(&n6)
+	if resp.Error != 0 || resp.Flags != seccompUserNotifFlagContinue {
+		t.Fatalf("nameless sendto response=%+v", resp)
+	}
+	if events, _ := c.Snapshot(); len(events) != len(before) {
+		t.Fatalf("nameless sends added events: %+v", events)
 	}
 }

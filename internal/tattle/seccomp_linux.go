@@ -410,32 +410,37 @@ func (b *SeccompBackend) HandleNotification(n *SeccompNotif) SeccompNotifResp {
 
 	var sockaddr []byte
 	var dnsPayload []byte
-	needAddr := false
+	hasDest := false
 	switch nr {
 	case SysConnect:
-		needAddr = true
-		_ = needAddr
+		hasDest = true
 		sockaddr = b.readRemote(pid, args[1], minU64(args[2], maxSockaddrBytes))
 	case SysSendto:
 		if args[4] != 0 && args[5] >= 2 {
+			hasDest = true
 			sockaddr = b.readRemote(pid, args[4], minU64(args[5], maxSockaddrBytes))
 			dnsPayload = b.readRemote(pid, args[1], minU64(args[2], maxDNSQueryBytes))
 		}
 	case SysSendmsg:
 		hdr := b.readRemote(pid, args[1], 56)
-		if len(hdr) == 56 {
-			namePtr := binary.LittleEndian.Uint64(hdr[0:8])
-			nameLen := binary.LittleEndian.Uint32(hdr[8:12])
-			if namePtr != 0 && nameLen >= 2 {
-				sockaddr = b.readRemote(pid, namePtr, minU64(uint64(nameLen), maxSockaddrBytes))
-				iovPtr := binary.LittleEndian.Uint64(hdr[16:24])
-				if iovPtr != 0 {
-					iov := b.readRemote(pid, iovPtr, 16)
-					if len(iov) == 16 {
-						base := binary.LittleEndian.Uint64(iov[0:8])
-						length := binary.LittleEndian.Uint64(iov[8:16])
-						dnsPayload = b.readRemote(pid, base, minU64(length, maxDNSQueryBytes))
-					}
+		if len(hdr) != 56 {
+			if b.Deny {
+				return deny()
+			}
+			return allow()
+		}
+		namePtr := binary.LittleEndian.Uint64(hdr[0:8])
+		nameLen := binary.LittleEndian.Uint32(hdr[8:12])
+		if namePtr != 0 && nameLen >= 2 {
+			hasDest = true
+			sockaddr = b.readRemote(pid, namePtr, minU64(uint64(nameLen), maxSockaddrBytes))
+			iovPtr := binary.LittleEndian.Uint64(hdr[16:24])
+			if iovPtr != 0 {
+				iov := b.readRemote(pid, iovPtr, 16)
+				if len(iov) == 16 {
+					base := binary.LittleEndian.Uint64(iov[0:8])
+					length := binary.LittleEndian.Uint64(iov[8:16])
+					dnsPayload = b.readRemote(pid, base, minU64(length, maxDNSQueryBytes))
 				}
 			}
 		}
@@ -443,6 +448,11 @@ func (b *SeccompBackend) HandleNotification(n *SeccompNotif) SeccompNotifResp {
 		return allow()
 	}
 
+	if !hasDest {
+		// Connected socket write (e.g. SCM_RIGHTS over AF_UNIX): its family was
+		// already checked at connect time, so never deny a nameless send.
+		return allow()
+	}
 	if len(sockaddr) < 2 {
 		if b.Deny {
 			return deny()

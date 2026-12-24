@@ -65,16 +65,22 @@ jobs:
       - run: go test ./...
 
   distro-smoke:
-    name: Linux smoke (${{ matrix.image }})
-    runs-on: ubuntu-latest
+    name: Linux smoke (${{ matrix.image }} / ${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        image:
-          - debian:bookworm-slim
-          - ubuntu:24.04
-          - alpine:3.20
-          - fedora:41
+        include:
+          - image: debian:bookworm-slim
+            runner: ubuntu-latest
+          - image: ubuntu:24.04
+            runner: ubuntu-latest
+          - image: alpine:3.20
+            runner: ubuntu-latest
+          - image: fedora:41
+            runner: ubuntu-latest
+          - image: alpine:3.20
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -96,4 +102,13 @@ jobs:
             grep -q "192.0.2.1" /tmp/tcp.json
             if ./tattle check --json -- ./leak dns >/dev/null 2>/tmp/dns.json; then exit 1; else [ $? -eq 2 ]; fi
             grep -q "example.com" /tmp/dns.json
+          '
+      - name: Smoke as non-root
+        run: |
+          docker run --rm --user 65534:65534 -v "$PWD/dist:/dist:ro" -w /dist "${{ matrix.image }}" sh -c '
+            set -e
+            ./tattle check --json -- ./leak clean >/dev/null 2>/tmp/clean.json
+            grep -q "\"verdict\": *\"clean\"" /tmp/clean.json
+            if ./tattle check --json -- ./leak tcp >/dev/null 2>/tmp/tcp.json; then exit 1; else [ $? -eq 2 ]; fi
+            grep -q "192.0.2.1" /tmp/tcp.json
           '
