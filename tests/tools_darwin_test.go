@@ -78,8 +78,17 @@ func TestDarwinRealToolsCheck(t *testing.T) {
 			if code != 2 || rep.Verdict != "network-detected" {
 				if c.bin == "curl" {
 					snap, _ := exec.Command("/usr/bin/log", "show", "--last", "20s", "--predicate", `eventMessage CONTAINS "Sandbox:"`, "--style", "compact").CombinedOutput()
+					deny, _ := exec.Command("/usr/bin/log", "show", "--last", "20s", "--predicate", `eventMessage CONTAINS "deny" OR eventMessage CONTAINS[c] "curl"`, "--style", "compact").CombinedOutput()
 					path, _ := exec.LookPath(c.bin)
-					t.Fatalf("code=%d verdict=%q events=%+v path=%s\noutput:\n%s\nrecent sandbox log:\n%s", code, rep.Verdict, rep.Events, path, out.String(), snap)
+					ver, _ := exec.Command(path, "--version").CombinedOutput()
+					file, _ := exec.Command("/usr/bin/file", "-L", path).CombinedOutput()
+					env := []string{}
+					for _, kv := range os.Environ() {
+						if strings.Contains(strings.ToLower(kv), "proxy") {
+							env = append(env, kv)
+						}
+					}
+					t.Fatalf("code=%d verdict=%q events=%+v path=%s\noutput:\n%s\nrecent sandbox log:\n%s\ndeny/curl log:\n%s\nver=%s\nfile=%s\nenv=%v", code, rep.Verdict, rep.Events, path, out.String(), snap, deny, ver, file, env)
 				}
 				t.Fatalf("code=%d verdict=%q events=%+v\noutput:\n%s", code, rep.Verdict, rep.Events, out.String())
 			}
