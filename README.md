@@ -10,20 +10,21 @@ Made for CI checks, AI agents, and ECS-style containers.
 ## Quick start
 
 ```sh
-tattle check --duration 5 -- ./my-app
+tattle run -- curl -L http://apps.datuan.dev
 ```
 
 ```text
 
 ---------- tattle report ----------
-tattle check: ./my-app
-verdict: network-detected, 2 event(s), overflow 0, 5003ms, exit: duration (0)
+tattle run: curl -L http://apps.datuan.dev
+verdict: network-detected, 3 event(s), overflow 0, 457ms, exit: exit (0)
 
-------------------------------------------------------------------------------------
-DIRECTION | PROTO | REMOTE      | dns             | BLOCKED | COUNT | PID  | PROCESS
-outbound  | tcp   | 1.1.1.1:443 | one.one.one.one | true    | 1     | 1234 | my-app
-outbound  | udp   | 8.8.8.8:53  | -               | true    | 1     | 1234 | my-app
-------------------------------------------------------------------------------------
+------------------------------------------------------------------------------------------------------------
+DIRECTION | PROTO | REMOTE            | dns             | BLOCKED | COUNT | PID  | PROCESS
+outbound  | udp   | 8.8.8.8:53        | apps.datuan.dev | false   | 1     | 1234 | curl
+outbound  | tcp   | 104.21.87.154:80  | -               | false   | 1     | 1234 | curl
+outbound  | tcp   | 104.21.87.154:443 | -               | false   | 1     | 1234 | curl
+------------------------------------------------------------------------------------------------------------
 ```
 
 `check` denies network access and exits `2` if anything was attempted. `run`
