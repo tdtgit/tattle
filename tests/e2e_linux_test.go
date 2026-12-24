@@ -187,6 +187,9 @@ func TestLinuxRealToolsCheck(t *testing.T) {
 				if c.bin == "traceroute" && strings.Contains(strings.ToLower(out.String()), "privilege") {
 					t.Skipf("traceroute lacks privileges in this environment: %s", out.String())
 				}
+				if c.bin == "ping" && (strings.Contains(out.String(), "missing cap_net_raw") || strings.Contains(out.String(), "socket: Operation not permitted")) {
+					t.Skipf("ping lacks raw socket privileges in this environment: %s", out.String())
+				}
 				t.Fatalf("code=%d verdict=%q events=%+v\noutput:\n%s", code, rep.Verdict, rep.Events, out.String())
 			}
 			found := false

@@ -180,7 +180,8 @@ func (b *darwinBackend) collectDeny() {
 	b.collectDenyLines(lines)
 }
 
-func (b *darwinBackend) collectDenyLines(lines []string) {
+func (b *darwinBackend) collectDenyLines(lines []string) int {
+	added := 0
 	pids := map[int]bool{b.mainPID: true}
 	for _, pid := range descendantPIDs(b.mainPID) {
 		pids[pid] = true
@@ -222,7 +223,9 @@ func (b *darwinBackend) collectDenyLines(lines []string) {
 			proto, ip, port = "udp", "mDNSResponder", 53
 		}
 		b.col.Add(direction, proto, ip, port, "", true, pid, name)
+		added++
 	}
+	return added
 }
 
 // sweepLog reads violations from the unified log store. The streaming process
@@ -233,13 +236,18 @@ func (b *darwinBackend) sweepLog() {
 		return
 	}
 	start := b.launchedAt.Add(-time.Second).Format("2006-01-02 15:04:05")
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "/usr/bin/log", "show", "--start", start, "--predicate", `process == "kernel" AND eventMessage CONTAINS "Sandbox:"`, "--style", "compact").Output()
-	if err != nil {
-		return
+	// The kernel can flush a duplicate-report entry a little after exit.
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			time.Sleep(250 * time.Millisecond)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		out, err := exec.CommandContext(ctx, "/usr/bin/log", "show", "--start", start, "--predicate", `eventMessage CONTAINS "Sandbox:"`, "--style", "compact").Output()
+		cancel()
+		if err == nil && b.collectDenyLines(strings.Split(string(out), "\n")) > 0 {
+			return
+		}
 	}
-	b.collectDenyLines(strings.Split(string(out), "\n"))
 }
 
 func (b *darwinBackend) collectLsof() {
