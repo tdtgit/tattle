@@ -76,6 +76,11 @@ func TestDarwinRealToolsCheck(t *testing.T) {
 				t.Fatalf("decode report: %v\n%s", jerr, raw)
 			}
 			if code != 2 || rep.Verdict != "network-detected" {
+				if c.bin == "curl" {
+					snap, _ := exec.Command("/usr/bin/log", "show", "--last", "20s", "--predicate", `eventMessage CONTAINS "Sandbox:"`, "--style", "compact").CombinedOutput()
+					path, _ := exec.LookPath(c.bin)
+					t.Fatalf("code=%d verdict=%q events=%+v path=%s\noutput:\n%s\nrecent sandbox log:\n%s", code, rep.Verdict, rep.Events, path, out.String(), snap)
+				}
 				t.Fatalf("code=%d verdict=%q events=%+v\noutput:\n%s", code, rep.Verdict, rep.Events, out.String())
 			}
 			found := false
