@@ -1,27 +1,30 @@
 # 👀 Tattle
 
-Launch an app or command and report every TCP/UDP destination it tries to reach.
-Built for CI checks, AI agents, and ECS-style containers.
+Run any app or command and see every TCP/UDP destination it tries to reach.
+Tattle can let calls through while recording them (`run`) or deny them and
+report each attempt (`check`), with the pid, process, and destination attached.
+Made for CI checks, AI agents, and ECS-style containers.
 > **AI usage:** this project is heavily built with AI. Expect bugs, and please
 > open an issue or PR when something is off.
 
 ## Quick start
 
 ```sh
-tattle check --duration 5 -- ./my-app
+tattle run -- curl -L http://apps.datuan.dev
 ```
 
 ```text
 
 ---------- tattle report ----------
-tattle check: ./my-app
-verdict: network-detected, 2 event(s), overflow 0, 5003ms, exit: duration (0)
+tattle run: curl -L http://apps.datuan.dev
+verdict: network-detected, 3 event(s), overflow 0, 457ms, exit: exit (0)
 
-------------------------------------------------------------------------------------
-DIRECTION | PROTO | REMOTE      | dns             | BLOCKED | COUNT | PID  | PROCESS
-outbound  | tcp   | 1.1.1.1:443 | one.one.one.one | true    | 1     | 1234 | my-app
-outbound  | udp   | 8.8.8.8:53  | -               | true    | 1     | 1234 | my-app
-------------------------------------------------------------------------------------
+------------------------------------------------------------------------------------------------------------
+DIRECTION | PROTO | REMOTE            | dns             | BLOCKED | COUNT | PID  | PROCESS
+outbound  | udp   | 8.8.8.8:53        | apps.datuan.dev | false   | 1     | 1234 | curl
+outbound  | tcp   | 104.21.87.154:80  | -               | false   | 1     | 1234 | curl
+outbound  | tcp   | 104.21.87.154:443 | -               | false   | 1     | 1234 | curl
+------------------------------------------------------------------------------------------------------------
 ```
 
 `check` denies network access and exits `2` if anything was attempted. `run`
@@ -29,67 +32,6 @@ allows and records traffic, and forwards signals to the wrapped command.
 
 ```sh
 tattle run --live --report /tmp/tattle-report.json --grace 15 -- node server.js
-```
-
-## Modes and flags
-
-| Mode | Network | Exit |
-| --- | --- | --- |
-| `run` | Allowed and recorded | Target's exit code; signal exits use `128+signal` |
-| `check` | Denied (`EACCES`) and recorded | `0` clean, `2` network detected, `1` launch/usage error |
-
-- `--report PATH` writes the JSON report atomically (default `-`, stderr).
-- `--json` prints JSON instead of the human summary.
-- `--duration SECONDS` stops the process group after SECONDS (`0` = run until exit).
-- `--grace SECONDS` waits between SIGTERM and SIGKILL (default 20).
-- `--fail-fast` stops at the first event (useful for `check`).
-- `--snapshot-interval SEC` rewrites `--report` periodically while running.
-- `--live` prints each new connection/request event to stderr as observed in both modes (`blocked=false` for `run`, `blocked=true` for `check`).
-- Color is enabled when stderr is a terminal: allowed connections are green and blocked ones are red. `NO_COLOR` or `TERM=dumb` disables it; `FORCE_COLOR=1` forces it.
-- `--block` makes `run` deny outbound traffic like `check` while keeping `run`'s exit-code behavior.
-- `--capture BACKEND` selects the capture backend: `auto` (default; seccomp on Linux, sandbox/lsof on macOS) or `ebpf` (Linux only, privileged; see below).
-- `--` separates tattle flags from the target command.
-
-When `CI` is unset or false, human output is the aligned table above. When
-`CI` is truthy (`true`, `1`, ...), the report switches to one grep-friendly
-`key=value` line per summary/event for CI logs:
-
-```text
-[tattle] summary mode=check verdict=network-detected events=2 overflow=0 duration_ms=5003 stop_reason=duration
-[tattle] event direction=outbound proto=tcp remote=1.1.1.1:443 dns=one.one.one.one blocked=true count=1 pid=1234 process="my-app"
-```
-
-`--json` is available when a machine-readable report is needed.
-
-## ECS / containers
-
-Use `tattle run` as the container entrypoint. Keep `--grace` below the ECS
-`stopTimeout` (default 30s). On SIGTERM, tattle forwards the signal, waits up
-to `--grace`, writes the report, and exits 0; `--live` streams events to
-stderr/CloudWatch. The container filesystem is ephemeral, so mount a volume for
-`--report` or use `--snapshot-interval` for partial reports.
-
-## Report
-
-Each run produces one JSON object. Events are aggregated by
-`(pid, direction, proto, ip, port, dns_name, blocked)` in a table capped at 1000
-entries, with any extra events counted in `overflow_count`. Each entry has
-`count`, `first_seen_ms`, and `last_seen_ms`. `verdict` is `clean` or
-`network-detected`. `exit.stop_reason` is `exit`, `duration`, `sigterm`, `sigint`,
-or `fail-fast`. `blocked` is true for denied attempts in `check` and `run --block`.
-`count` is the number of capture observations for that row, not necessarily
-distinct connections: on Linux each intercepted `connect`/`sendto`/`sendmsg`
-increments it, while on macOS `run` each `lsof` poll where the connection is
-still visible increments it.
-
-```json
-{
-  "direction": "outbound", "proto": "tcp",
-  "remote_ip": "1.1.1.1", "remote_port": 443,
-  "dns_name": null, "blocked": false,
-  "first_pid": 1234, "process": "curl",
-  "count": 1, "first_seen_ms": 281, "last_seen_ms": 281
-}
 ```
 
 ## Install
@@ -133,6 +75,72 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o tattle-linux-arm64 .
 ```
 
 The `.deb` and `.apk` files are release assets, not a hosted apt/apk repository.
+
+## Modes
+
+| Mode | Network | Exit |
+| --- | --- | --- |
+| `run` | Allowed and recorded | Target's exit code; signal exits use `128+signal` |
+| `check` | Denied (`EACCES`) and recorded | `0` clean, `2` network detected, `1` launch/usage error |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--capture BACKEND` | Selects the capture backend: `auto` (default; seccomp on Linux, sandbox/lsof on macOS), `ebpf` (Linux only, privileged; see below), or `pktap` (macOS `run` only, privileged; see below). |
+| `--live` | Prints each new connection/request event to stderr as observed in both modes (`blocked=false` for `run`, `blocked=true` for `check`). |
+| `--report PATH` | Writes the JSON report atomically (default `-`, stderr). |
+| `--json` | Prints JSON instead of the human summary. |
+| `--duration SECONDS` | Stops the process group after SECONDS (`0` = run until exit). |
+| `--grace SECONDS` | Waits between SIGTERM and SIGKILL (default 20). |
+| `--fail-fast` | Stops at the first event (useful for `check`). |
+| `--snapshot-interval SEC` | Rewrites `--report` periodically while running. |
+| `--block` | Makes `run` deny outbound traffic like `check` while keeping `run`'s exit-code behavior. |
+| `--` | Separates tattle flags from the target command. |
+
+Color is enabled when stderr is a terminal: allowed connections are green and blocked ones are red. `NO_COLOR` or `TERM=dumb` disables it; `FORCE_COLOR=1` forces it.
+
+When `CI` is unset or false, human output is the aligned table above. When
+`CI` is truthy (`true`, `1`, ...), the report switches to one grep-friendly
+`key=value` line per summary/event for CI logs:
+
+```text
+[tattle] summary mode=check verdict=network-detected events=2 overflow=0 duration_ms=5003 stop_reason=duration
+[tattle] event direction=outbound proto=tcp remote=1.1.1.1:443 dns=one.one.one.one blocked=true count=1 pid=1234 process="my-app"
+```
+
+`--json` is available when a machine-readable report is needed.
+
+## ECS / containers
+
+Use `tattle run` as the container entrypoint. Keep `--grace` below the ECS
+`stopTimeout` (default 30s). On SIGTERM, tattle forwards the signal, waits up
+to `--grace`, writes the report, and exits 0; `--live` streams events to
+stderr/CloudWatch. The container filesystem is ephemeral, so mount a volume for
+`--report` or use `--snapshot-interval` for partial reports.
+
+## Report
+
+Each run produces one JSON object. Events are aggregated by
+`(pid, direction, proto, ip, port, dns_name, blocked)` in a table capped at 1000
+entries, with any extra events counted in `overflow_count`. Each entry has
+`count`, `first_seen_ms`, and `last_seen_ms`. `verdict` is `clean` or
+`network-detected`. `exit.stop_reason` is `exit`, `duration`, `sigterm`, `sigint`,
+or `fail-fast`. `blocked` is true for denied attempts in `check` and `run --block`.
+`count` is the number of capture observations for that row, not necessarily
+distinct connections: on Linux each intercepted `connect`/`sendto`/`sendmsg`
+increments it, while on macOS `run` each `lsof` poll where the connection is
+still visible increments it.
+
+```json
+{
+  "direction": "outbound", "proto": "tcp",
+  "remote_ip": "1.1.1.1", "remote_port": 443,
+  "dns_name": null, "blocked": false,
+  "first_pid": 1234, "process": "curl",
+  "count": 1, "first_seen_ms": 281, "last_seen_ms": 281
+}
+```
 
 ## Platform support and limits
 

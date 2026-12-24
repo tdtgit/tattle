@@ -258,17 +258,33 @@ func (r Report) HumanWithColor(color bool) string {
 	fmt.Fprintf(&b, "verdict: %s, %d event(s), overflow %d, %dms, exit: %s\n",
 		paint(color, verdictColor, r.Verdict), len(r.Events), r.OverflowCount, r.DurationMS, r.exitLabel())
 	if len(r.Events) > 0 {
+		showDNS := false
+		for _, ev := range r.Events {
+			if ev.DNSName != nil {
+				showDNS = true
+				break
+			}
+		}
 		var table strings.Builder
 		tw := tabwriter.NewWriter(&table, 0, 4, 1, ' ', 0)
-		fmt.Fprintln(tw, "DIRECTION\t| PROTO\t| REMOTE\t| dns\t| BLOCKED\t| COUNT\t| PID\t| PROCESS")
+		if showDNS {
+			fmt.Fprintln(tw, "DIRECTION\t| PROTO\t| REMOTE\t| dns\t| BLOCKED\t| COUNT\t| PID\t| PROCESS")
+		} else {
+			fmt.Fprintln(tw, "DIRECTION\t| PROTO\t| REMOTE\t| BLOCKED\t| COUNT\t| PID\t| PROCESS")
+		}
 		for _, ev := range r.Events {
-			dns := "-"
-			if ev.DNSName != nil {
-				dns = *ev.DNSName
-			}
 			remote := net.JoinHostPort(ev.RemoteIP, strconv.Itoa(ev.RemotePort))
-			fmt.Fprintf(tw, "%s\t| %s\t| %s\t| %s\t| %t\t| %d\t| %d\t| %s\n",
-				ev.Direction, ev.Proto, remote, dns, ev.Blocked, ev.Count, ev.FirstPID, ev.Process)
+			if showDNS {
+				dns := "-"
+				if ev.DNSName != nil {
+					dns = *ev.DNSName
+				}
+				fmt.Fprintf(tw, "%s\t| %s\t| %s\t| %s\t| %t\t| %d\t| %d\t| %s\n",
+					ev.Direction, ev.Proto, remote, dns, ev.Blocked, ev.Count, ev.FirstPID, ev.Process)
+			} else {
+				fmt.Fprintf(tw, "%s\t| %s\t| %s\t| %t\t| %d\t| %d\t| %s\n",
+					ev.Direction, ev.Proto, remote, ev.Blocked, ev.Count, ev.FirstPID, ev.Process)
+			}
 		}
 		_ = tw.Flush()
 		lines := strings.Split(strings.TrimSuffix(table.String(), "\n"), "\n")

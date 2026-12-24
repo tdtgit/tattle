@@ -130,6 +130,22 @@ func TestBuildReportEmptyEventsJSON(t *testing.T) {
 	}
 }
 
+func TestHumanTableOmitsEmptyDNSColumn(t *testing.T) {
+	r := Report{
+		Tool: reportTool, Mode: "run", Command: []string{"app"}, Verdict: "network-detected",
+		Events: []Event{
+			{Direction: "outbound", Proto: "tcp", RemoteIP: "1.1.1.1", RemotePort: 443, FirstPID: 10, Process: "curl", Count: 1},
+		},
+	}
+	human := r.Human()
+	if strings.Contains(human, "| dns") || strings.Contains(human, "| -") {
+		t.Fatalf("unexpected dns column: %q", human)
+	}
+	if !strings.Contains(human, "REMOTE") || !strings.Contains(human, "1.1.1.1:443") {
+		t.Fatalf("missing table content: %q", human)
+	}
+}
+
 func TestHumanTable(t *testing.T) {
 	dns := "example.com"
 	r := Report{

@@ -123,6 +123,17 @@ Every 200 ms the backend discovers the target PID plus descendants, invokes
 poll interval and all DNS names. The bundled app case resolves a `.app`
 directory through `Info.plist`'s `CFBundleExecutable` using `plutil`.
 
+### `run`: optional pktap capture
+
+With `--capture=pktap` (root required), `run` creates a `pktap` BPF interface
+and installs a byte-load filter that accepts outgoing packet headers. Each
+packet header carries the sending pid and command name, so flows shorter than
+the 200ms lsof poll are seen and attributed per process. Packets are parsed as
+IPv4/IPv6 TCP/UDP; fragmented packets and loopback traffic are ignored. DNS
+names come only from plain UDP/53 queries sent by the target, so queries made by
+macOS mDNSResponder or over DoH are not named. `check` mode does not support
+pktap.
+
 ### `check`: sandbox-exec and unified log
 
 `check` runs the target under `/usr/bin/sandbox-exec` with a profile denying
@@ -134,6 +145,7 @@ and turned into events; Unix-domain destinations are ignored except
 as the destination and never DNS names. `lsof` cannot recover destinations
 that the sandbox blocked.
 
-Both macOS modes are best effort; Apple has deprecated `sandbox-exec`, and
-unprivileged capture cannot see short-lived connections or DNS without a signed
-Network Extension or Endpoint Security entitlement.
+The default macOS modes are best effort; Apple has deprecated `sandbox-exec`,
+and unprivileged capture cannot see short-lived connections or DNS without a
+signed Network Extension or Endpoint Security entitlement. The opt-in pktap
+backend closes some of that gap but needs root.
