@@ -42,15 +42,15 @@ modes:
   run     allow network while logging; exit code is the command's exit code
 
 flags:
+  --capture BACKEND          capture backend: auto (default), ebpf (Linux), pktap (macOS)
+  --live                     print new connections to stderr as they happen
   --report PATH              write JSON report (default -, stderr)
   --json                     print JSON to stderr (or summary line with --report)
   --duration SECONDS         SIGTERM the process group after SECONDS (default 0)
   --grace SECONDS            wait before SIGKILL after SIGTERM (default 20)
   --fail-fast                stop as soon as the first network event is seen
   --snapshot-interval SEC    rewrite --report every SEC while running
-  --live                     print new connections to stderr as they happen
   --block                    (run) deny inet outbound instead of only logging
-  --capture BACKEND          capture backend: auto (default) or ebpf (Linux, privileged)
 `)
 }
 
@@ -136,7 +136,7 @@ func parseModeFlags(mode string, args []string) (ModeOptions, error) {
 	})
 	fs.BoolVar(&opts.FailFast, "fail-fast", false, "stop at first network event")
 	fs.BoolVar(&opts.Live, "live", false, "print each new network event to stderr as it happens")
-	fs.StringVar(&opts.Capture, "capture", "auto", "capture backend: auto or ebpf")
+	fs.StringVar(&opts.Capture, "capture", "auto", "capture backend: auto, ebpf (Linux), pktap (macOS)")
 	fs.Func("snapshot-interval", "rewrite --report every N seconds", func(s string) error {
 		d, err := ParseDurationFlag("snapshot-interval", s)
 		if err != nil {

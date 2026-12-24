@@ -33,27 +33,9 @@ func runSeccompHelper(args []string) int {
 	return 1
 }
 
-func validateCapture(capture string) error {
-	switch normalizeCapture(capture) {
-	case "auto":
-		return nil
-	case "ebpf":
-		return fmt.Errorf("--capture=ebpf is only available on Linux; omit --capture or use --capture=auto")
-	default:
-		return fmt.Errorf("unknown --capture %q (valid: auto)", capture)
-	}
-}
-
-func captureName(string) string { return "sandbox-exec+lsof" }
-
 func runEBPFHelper(args []string) int {
 	fmt.Fprintln(os.Stderr, "tattle: ebpf helper is only available on Linux")
 	return 1
-}
-
-func platformNote(string) *string {
-	s := "macOS capture is best effort. run allows traffic and checks open connections every 200ms, so it misses shorter connections and DNS names. check blocks traffic and reads sandbox denial events from the system log; those events usually show the address as '*' and never include DNS names."
-	return &s
 }
 
 func newBackend(opts ModeOptions, started time.Time) backend {
@@ -75,9 +57,13 @@ type darwinBackend struct {
 	seen        map[string]bool
 	launchedAt  time.Time
 	restoreTerm func()
+	pktap       *pktapCapture
 }
 
 func (b *darwinBackend) Name() string {
+	if b.pktap != nil {
+		return "pktap"
+	}
 	if b.deny {
 		return "sandbox-log"
 	}
@@ -87,6 +73,16 @@ func (b *darwinBackend) Name() string {
 func (b *darwinBackend) Launch(col *Collector, deny bool) (int, error) {
 	b.deny = deny
 	b.col = col
+	if normalizeCapture(b.opts.Capture) == "pktap" {
+		if deny {
+			return 0, fmt.Errorf("--capture=pktap cannot be used in check mode; use --capture=auto")
+		}
+		cap, err := startPktapCapture(col)
+		if err != nil {
+			return 0, fmt.Errorf("start pktap capture: %w (pktap needs root)", err)
+		}
+		b.pktap = cap
+	}
 	exe := b.opts.Exe
 	args := b.opts.Argv[1:]
 	if deny {
@@ -123,12 +119,20 @@ func (b *darwinBackend) Launch(col *Collector, deny bool) (int, error) {
 			_ = b.logCmd.Process.Kill()
 			_ = b.logCmd.Wait()
 		}
+		if b.pktap != nil {
+			b.pktap.Close()
+			b.pktap = nil
+		}
 		return 0, err
 	}
 	b.cmd = cmd
 	b.mainPID = cmd.Process.Pid
 	b.launchedAt = time.Now()
 	b.restoreTerm = takeTerminalForeground(b.mainPID)
+	if b.pktap != nil {
+		pids := append([]int{b.mainPID}, descendantPIDs(b.mainPID)...)
+		b.pktap.SetPIDs(b.mainPID, pids)
+	}
 	return b.mainPID, nil
 }
 
@@ -162,6 +166,11 @@ func (b *darwinBackend) Poll(elapsed time.Duration, mainPID int) {
 		return
 	}
 	b.lastPoll = elapsed
+	if b.pktap != nil {
+		pids := append([]int{mainPID}, descendantPIDs(mainPID)...)
+		b.pktap.SetPIDs(mainPID, pids)
+		return
+	}
 	if b.deny {
 		b.collectDeny()
 		return
@@ -342,6 +351,10 @@ func SplitHostPort(s string) (string, int, bool) {
 }
 
 func (b *darwinBackend) Close() {
+	if b.pktap != nil {
+		b.pktap.Close()
+		b.pktap = nil
+	}
 	if b.restoreTerm != nil {
 		b.restoreTerm()
 		b.restoreTerm = nil
