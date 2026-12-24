@@ -47,17 +47,23 @@ func TestDarwinRealToolsCheck(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.bin, func(t *testing.T) {
-			if _, err := exec.LookPath(c.bin); err != nil {
+			binPath, err := exec.LookPath(c.bin)
+			if c.bin == "curl" {
+				// Homebrew's unsigned curl on macOS 26 Intel can fail DNS
+				// before the sandbox logs a violation; use the system binary.
+				binPath = "/usr/bin/curl"
+			}
+			if err != nil && c.bin != "curl" {
 				t.Skipf("%s not installed", c.bin)
 			}
 			report := filepath.Join(t.TempDir(), "report.json")
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, tattle, append([]string{"check", "--report", report, "--", c.bin}, c.args...)...)
+			cmd := exec.CommandContext(ctx, tattle, append([]string{"check", "--report", report, "--", binPath}, c.args...)...)
 			var out bytes.Buffer
 			cmd.Stdout = &out
 			cmd.Stderr = &out
-			err := cmd.Run()
+			err = cmd.Run()
 			code := 0
 			if ee, ok := err.(*exec.ExitError); ok {
 				code = ee.ExitCode()
